@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Live Stock Market Budget Optimizer</title>
+  <style>
+    body {
+      font-family: "Poppins", sans-serif;
+      background: linear-gradient(120deg, #e3f2fd, #e1f5fe);
+      color: #222;
+      text-align: center;
+      padding: 20px;
+    }
+    h1 {
+      color: #0077b6;
+      text-shadow: 1px 1px 3px rgba(0,0,0,0.1);
+    }
+    table {
+      margin: 20px auto;
+      border-collapse: collapse;
+      width: 90%;
+    }
+    th, td {
+      border: 1px solid #aaa;
+      padding: 10px;
+      text-align: center;
+    }
+    th {
+      background-color: #0077b6;
+      color: white;
+    }
+    input {
+      width: 100px;
+      padding: 5px;
+      text-align: center;
+    }
+    button {
+      background: #0077b6;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 20px;
+      font-size: 16px;
+      cursor: pointer;
+      margin: 10px;
+    }
+    button:hover {
+      background: #023e8a;
+    }
+    .output {
+      margin-top: 30px;
+      background: #ffffff;
+      border-radius: 12px;
+      box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+      padding: 20px;
+      display: inline-block;
+    }
+    .highlight {
+      color: #0077b6;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+
+<h1>📈 Live Stock Market Budget Optimizer</h1>
+<p>Enter your budget below. The system will fetch live stock prices for a preset list of tickers, compute an estimated “profit per $” and then allocate optimally.</p>
+
+<label><b>Total Investment Budget ($):</b></label>
+<input type="number" id="budget" value="10000">
+
+<br><br>
+<button onclick="loadAndCalculate()">💰 Calculate Optimal Investment</button>
+
+<table id="stockTable">
+  <tr>
+    <th>Symbol</th>
+    <th>Current Price ($)</th>
+    <th>Estimated Profit per $</th>
+    <th>Max Cap ($)</th>
+  </tr>
+</table>
+
+<div class="output" id="output"></div>
+
+<script>
+  // === Configuration ===
+  const API_KEY = "YOUR_ALPHA_VANTAGE_API_KEY_HERE";
+  const SYMBOLS = [
+    { symbol: "AAPL", cap: 3000 },
+    { symbol: "MSFT", cap: 3500 },
+    { symbol: "GOOG", cap: 2000 },
+    { symbol: "AMZN", cap: 4000 },
+    { symbol: "META", cap: 1500 }
+  ];
+
+  // Helper: fetch latest price for given symbol from Alpha Vantage
+  async function fetchPrice(symbol) {
+    // Using TIME_SERIES_INTRADAY as example; you may choose other endpoint.
+    const url = `https://www.alphavantage.co/query?function=TIME_SERIES_INTRADAY&symbol=${symbol}&interval=60min&apikey=${API_KEY}`;
+    const resp = await fetch(url);
+    const data = await resp.json();
+    const series = data["Time Series (60min)"];
+    if (!series) {
+      throw new Error("No data for symbol " + symbol + ": " + JSON.stringify(data));
+    }
+    // Get latest timestamp key
+    const timestamps = Object.keys(series);
+    const latest = timestamps[0];
+    const price = parseFloat(series[latest]["4. close"]);
+    return price;
+  }
+
+  // Compute estimated profit per dollar. You can define your own logic.
+  // For simplicity here: rent a simple heuristic like expected 5% annual gain / current price => profit per $ = 0.05
+  function estimateProfitPerDollar(currentPrice) {
+    // Example: 5% expected gain means profit per $ = 0.05
+    return 0.05; 
+    // You can make it more sophisticated: e.g., use recent change, momentum, etc.
+  }
+
+  async function loadAndCalculate() {
+    const budget = parseFloat(document.getElementById("budget").value);
+    if (isNaN(budget) || budget <= 0) {
+      alert("Please enter a valid budget.");
+      return;
+    }
+
+    // Clear table body (except header)
+    const table = document.getElementById("stockTable");
+    // Remove all rows except the first header row
+    while (table.rows.length > 1) {
+      table.deleteRow(1);
+    }
+
+    // Fetch data for each symbol
+    const platforms = [];
+    for (let item of SYMBOLS) {
+      try {
+        const price = await fetchPrice(item.symbol);
+        const profitPerDollar = estimateProfitPerDollar(price);
+        platforms.push({
+          name: item.symbol,
+          profit: profitPerDollar,
+          cap: item.cap
+        });
+        // Add row to table for display
+        const row = table.insertRow(-1);
+        row.innerHTML = `
+          <td>${item.symbol}</td>
+          <td>${price.toFixed(2)}</td>
+          <td>${profitPerDollar.toFixed(4)}</td>
+          <td>${item.cap.toFixed(2)}</td>
+        `;
+      } catch (err) {
+        console.error("Error fetching for symbol", item.symbol, err);
+        // optionally show error row
+        const row = table.insertRow(-1);
+        row.innerHTML = `
+          <td>${item.symbol}</td>
+          <td colspan="3">Error fetching data</td>
+        `;
+      }
+    }
+
+    // Sort by profit per dollar (descending)
+    platforms.sort((a, b) => b.profit - a.profit);
+
+    // Fractional knapsack allocation
+    let remaining = budget;
+    let totalProfit = 0;
+    let resultHtml = `
+      <h3>📊 Allocation Results</h3>
+      <table>
+        <tr><th>Symbol</th><th>Invested ($)</th><th>Profit per $</th><th>Estimated Profit ($)</th></tr>
+    `;
+
+    for (let p of platforms) {
+      if (remaining <= 0) break;
+      const invest = Math.min(p.cap, remaining);
+      const profitEarned = invest * p.profit;
+      totalProfit += profitEarned;
+      remaining -= invest;
+
+      resultHtml += `
+        <tr>
+          <td>${p.name}</td>
+          <td>${invest.toFixed(2)}</td>
+          <td>${p.profit.toFixed(4)}</td>
+          <td>${profitEarned.toFixed(2)}</td>
+        </tr>
+      `;
+    }
+
+    resultHtml += `
+      <tr>
+        <th>Total</th>
+        <th>${(budget - remaining).toFixed(2)}</th>
+        <th>—</th>
+        <th>${totalProfit.toFixed(2)}</th>
+      </tr>
+      </table>
+      <p class="highlight">Remaining Budget: $${remaining.toFixed(2)}</p>
+      <p class="highlight">Estimated Total Profit: $${totalProfit.toFixed(2)} (${((totalProfit/budget)*100).toFixed(1)}% Return)</p>
+    `;
+
+    document.getElementById("output").innerHTML = resultHtml;
+  }
+</script>
+
+</body>
+</html>
